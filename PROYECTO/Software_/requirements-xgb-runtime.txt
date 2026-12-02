@@ -1,0 +1,3 @@
+# Install with project's .venv Python, --no-deps --target <isolated directory>.
+# Existing NumPy/SciPy remain untouched; actual versions recorded in evidence.
+xgboost==3.1.3
