@@ -1,0 +1,12 @@
+.venv/
+.git/
+__pycache__/
+.pytest_cache/
+.env
+secrets.toml
+.impulso_private/
+.impulso_runtime/
+Data/
+resultados_bitalino/
+*.sqlite3
+*.db
