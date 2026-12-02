@@ -1,7 +1,0 @@
-# Verified extraction environment for the unchanged P2 originals, Python 3.13.14.
-# These packages already exist in .venv; no downgrades performed.
-numpy==2.5.4
-scipy==1.18.1
-pandas==3.1.1
-wfdb==4.3.1
-PyWavelets==1.10.0

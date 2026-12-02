@@ -1,2 +1,0 @@
-# Optional offline audit only. Install in .venv without changing app defaults.
-neurokit2==0.3.0

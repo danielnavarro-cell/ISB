@@ -1,3 +1,0 @@
-# Optional QRS experiment dependencies, installed only in .venv.
-# WFDB 4.3.1, NumPy and SciPy are already in requirements.txt.
-py-ecg-detectors==1.3.5
