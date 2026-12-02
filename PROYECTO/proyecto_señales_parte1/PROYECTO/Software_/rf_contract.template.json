@@ -1,0 +1,35 @@
+{
+  "contract_version": "impulso_p4_rf_contract_v1",
+  "model_id": null,
+  "version": null,
+  "artifact_sha256": null,
+  "purpose": "candidate_real",
+  "p2_manifest": null,
+  "input_spec": {
+    "fs": 360,
+    "unit": "mV",
+    "leads": [],
+    "preprocessing": {
+      "bandpass_hz": [
+        0.5,
+        40
+      ],
+      "notch_hz": 60,
+      "zero_phase": true,
+      "butterworth_order": 4,
+      "notch_quality": 30,
+      "invert": false
+    }
+  },
+  "extractor_sha256": "0104040ddfdddb82cd86dfe4764257a44fe8cc5199a99778b85ec8db59dc8e8b",
+  "preprocessor_sha256": "978b71a7bda8721a84657040e8eca41105f195d090cc830929dad6ae282a6897",
+  "permitted_transformations": [],
+  "supported_peak_sources": [],
+  "review": {
+    "status": "pending",
+    "verification_report_sha256": null,
+    "domain_compatibility_report_sha256": null,
+    "reviewed_by": null
+  },
+  "note": "PLANTILLA INCOMPLETA. No es un manifiesto del modelo existente ni activa inferencia."
+}
