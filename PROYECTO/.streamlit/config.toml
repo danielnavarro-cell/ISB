@@ -1,0 +1,97 @@
+[theme]
+base = "light"
+font = "Inter"
+headingFont = "Manrope"
+baseFontSize = 16
+headingFontSizes = ["34px", "26px", "21px", "18px", "16px", "14px"]
+headingFontWeights = [700, 700, 600, 600, 600, 600]
+metricValueFontSize = "1.9rem"
+metricValueFontWeight = 600
+linkUnderline = true
+showSidebarBorder = true
+paddingTop = "2rem"
+paddingBottom = "2rem"
+showWidgetBorder = true
+baseRadius = "10px"
+buttonRadius = "8px"
+
+[theme.sidebar]
+paddingTop = "1.5rem"
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/Inter-400.ttf"
+weight = 400
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/Inter-600.ttf"
+weight = 600
+[[theme.fontFaces]]
+family = "Manrope"
+url = "app/static/fonts/Manrope-600.ttf"
+weight = 600
+[[theme.fontFaces]]
+family = "Manrope"
+url = "app/static/fonts/Manrope-700.ttf"
+weight = 700
+
+[browser]
+gatherUsageStats = false
+
+[server]
+maxUploadSize = 32
+enableStaticServing = true
+
+[theme.light]
+primaryColor = "#B91C3C"
+backgroundColor = "#F7F8FA"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#14243D"
+grayColor = "#64748B"
+grayTextColor = "#63738A"
+borderColor = "#E2E8F0"
+linkColor = "#B91C3C"
+blueColor = "#14243D"
+blueTextColor = "#14243D"
+blueBackgroundColor = "#EEF2F7"
+redColor = "#B91C3C"
+redTextColor = "#B91C3C"
+redBackgroundColor = "#FAE9ED"
+violetColor = "#7656A8"
+dataframeHeaderBackgroundColor = "#FFFFFF"
+dataframeHeaderTextColor = "#14243D"
+dataframeBorderColor = "#E2E8F0"
+chartCategoricalColors = ["#14243D", "#7656A8", "#B91C3C"]
+
+[theme.light.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F7F8FA"
+textColor = "#14243D"
+borderColor = "#E2E8F0"
+
+[theme.dark]
+primaryColor = "#FB7185"
+backgroundColor = "#101827"
+secondaryBackgroundColor = "#1B293D"
+textColor = "#F8FAFC"
+grayColor = "#CBD5E1"
+grayTextColor = "#CBD5E1"
+borderColor = "#344157"
+linkColor = "#FB7185"
+blueColor = "#F8FAFC"
+blueTextColor = "#F8FAFC"
+blueBackgroundColor = "#24344D"
+redColor = "#FB7185"
+redTextColor = "#FB7185"
+redBackgroundColor = "#3B2336"
+violetColor = "#B59AF2"
+dataframeHeaderBackgroundColor = "#1B293D"
+dataframeHeaderTextColor = "#F8FAFC"
+dataframeBorderColor = "#344157"
+chartCategoricalColors = ["#F8FAFC", "#B59AF2", "#FB7185"]
+
+[theme.dark.sidebar]
+backgroundColor = "#1B293D"
+secondaryBackgroundColor = "#101827"
+textColor = "#F8FAFC"
+borderColor = "#344157"
