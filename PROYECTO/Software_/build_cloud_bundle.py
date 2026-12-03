@@ -6,7 +6,7 @@ import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
 FILES=(
-    'app.py','access_entry.py','public_demo.py','workflow_ui.py','workflow_runtime.py','report_qr.py',
+    'app.py','access_entry.py','public_demo.py','workflow_ui.py','workflow_runtime.py','web_research.py','report_qr.py',
     'mail_service.py','evaluation_store.py','pdf_report.py','private_pdf_download.py',
     'app_theme.py','appearance_ui.py','p4_pipeline.py','p4_charts.py','ecg_import.py','filters.py',
     'peak_detection.py','features.py','classification.py','requirements-app.txt',
@@ -49,7 +49,7 @@ def build(destination):
     # modify the original local ML/DSP requirements.txt.
     deps=(ROOT/'requirements-deploy.txt').read_text(encoding='utf-8').replace('-r Software_/requirements-app.txt','-r requirements-app.txt')
     (target/'requirements.txt').write_text(deps,encoding='utf-8')
-    (target/'cloud_demo.flag').write_text('PUBLIC DEMO ONLY: uploads and real ECG persistence disabled. Do not remove.\n',encoding='utf-8')
+    (target/'cloud_demo.flag').write_text('PUBLIC SAFETY BOUNDARY: anonymous demo; authenticated anonymized research only. No personal data, USB or SMTP. Do not remove.\n',encoding='utf-8')
     manifest={str(p.relative_to(destination)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest()
               for p in destination.rglob('*') if p.is_file() and p.name!='MANIFIESTO.json'}
     (destination/'MANIFIESTO.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')

@@ -1,4 +1,4 @@
-"""Local-only BITalino research adaptation; never identifies hardware by waveform.
+"""Authorized BITalino research adaptation; never identifies hardware by waveform.
 
 The supported transfer is nominal PLUX ECG 011020 revision B. A server profile
 must bind its applicability and electrode placement to the original file hash.
@@ -23,6 +23,8 @@ def _check(condition,message):
 
 def local_research_enabled():
     from workflow_runtime import public_demo_only
+    from web_research import authorized_processing
+    if authorized_processing():return True
     return (not public_demo_only() and not os.getenv('STREAMLIT_SHARING_MODE')
             and os.getenv('IMPULSO_BITALINO_RESEARCH','').lower()=='true')
 
@@ -32,6 +34,9 @@ def research_revision():
     path=os.getenv('IMPULSO_BITALINO_PROFILES','')
     try:content=Path(path).read_bytes() if path and Path(path).is_file() else b''
     except OSError:content=b'unreadable_profile'
+    from web_research import processing_profiles
+    profiles=processing_profiles()
+    if profiles is not None:content=json.dumps(profiles,sort_keys=True).encode()
     return hashlib.sha256(str(local_research_enabled()).encode()+content).hexdigest()
 
 
@@ -61,10 +66,15 @@ class AcquisitionProfile:
 
 
 def acquisition_profile(source_sha256):
-    _check(local_research_enabled(),'Investigación BITalino deshabilitada en el servidor local; se conserva análisis ECG.')
-    path=os.getenv('IMPULSO_BITALINO_PROFILES','')
-    _check(bool(path),'Falta perfil de adquisición: confirmar sensor/revisión, Vcc y montaje de electrodos del registro.')
-    data=json.loads(Path(path).read_text(encoding='utf-8'))
+    _check(local_research_enabled(),'Investigación BITalino deshabilitada para este acceso; se conserva análisis ECG.')
+    from web_research import authorized_processing,processing_profiles
+    if authorized_processing():
+        data=processing_profiles()
+        _check(isinstance(data,dict),'Falta impulso.bitalino_profiles en Secrets: perfil acreditado para el SHA-256 del TXT anonimizado.')
+    else:
+        path=os.getenv('IMPULSO_BITALINO_PROFILES','')
+        _check(bool(path),'Falta perfil de adquisición: confirmar sensor/revisión, Vcc y montaje de electrodos del registro.')
+        data=json.loads(Path(path).read_text(encoding='utf-8'))
     _check(isinstance(data,dict) and data.get('schema_version')==1 and isinstance(data.get('records'),dict),
            'Versión o estructura de perfiles de adquisición incompatible.')
     record=data.get('records',{}).get(source_sha256)
@@ -131,7 +141,7 @@ class BitalinoResearchMetadata(ECGMetadata):
     adaptation_json: str=''
 
     def validate(self):
-        _check(local_research_enabled(),'Inferencia BITalino permitida exclusivamente en investigación local.')
+        _check(local_research_enabled(),'Inferencia BITalino permitida exclusivamente en investigación autorizada.')
         _check(self.database=='bitalino_research' and self.fs==360 and self.original_fs==1000
                and self.unit=='mV' and self.lead in ('I','II','III') and self.polarity=='native'
                and self.normalization=='none' and self.complete_record is True

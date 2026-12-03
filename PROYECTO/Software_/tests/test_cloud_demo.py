@@ -50,7 +50,7 @@ def test_public_smtp_requires_test_inboxes_and_restricts_before_connection(tmp_p
 
 @pytest.mark.parametrize('email,verified,accepted',[
     ('other@example.com',True,False),('owner@example.com',False,False),('owner@example.com',True,True)])
-def test_professional_cloud_allowlist_and_synthetic_only_ui(tmp_path,monkeypatch,email,verified,accepted):
+def test_professional_cloud_allowlist_and_research_only_ui(tmp_path,monkeypatch,email,verified,accepted):
     monkeypatch.setenv('IMPULSO_PUBLIC_DEMO_ONLY','true')
     monkeypatch.setenv('IMPULSO_MODE','oidc')
     monkeypatch.setenv('IMPULSO_DATA_KEY',Fernet.generate_key().decode())
@@ -64,7 +64,7 @@ def test_professional_cloud_allowlist_and_synthetic_only_ui(tmp_path,monkeypatch
     if not accepted:
         assert app.error and 'auth_token' not in app.session_state
         return
-    assert app.button(key='new').disabled
+    assert not app.button(key='new').disabled
     app.session_state['route']='Registro';app.run()
     assert not app.exception and not app.text_input
     assert not app.get('file_uploader')

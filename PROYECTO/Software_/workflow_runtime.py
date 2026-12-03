@@ -1,5 +1,6 @@
 """Server configuration, fictitious source, and temporary-state isolation."""
 import os
+import hashlib
 from pathlib import Path
 import numpy as np
 from cryptography.fernet import Fernet
@@ -17,13 +18,19 @@ def public_demo_only(config=None):
     return value is True or str(value).lower() in ('true','1','yes')
 
 
-def runtime(secrets_config=None):
+def runtime(secrets_config=None, *, user_claims=None):
     config = secrets_config or {}
     mode = os.getenv("IMPULSO_MODE",config.get("mode","demo"))
     if mode not in ("demo","oidc"):
         raise ValueError("IMPULSO_MODE debe ser demo u oidc.")
+    demo_only=public_demo_only(config)
     default = ROOT/".impulso_private"/("demo" if mode=="demo" else "oidc")
-    directory = Path(os.getenv("IMPULSO_PRIVATE_DIR",str(config.get("private_dir",default))))
+    if demo_only and mode=='oidc' and user_claims is not None:
+        from web_research import research_directory
+        key_id=hashlib.sha256(str(os.getenv('IMPULSO_DATA_KEY',config.get('data_key',''))).encode()).hexdigest()
+        directory=research_directory(key_id)
+    else:
+        directory = Path(os.getenv("IMPULSO_PRIVATE_DIR",str(config.get("private_dir",default))))
     directory.mkdir(parents=True,exist_ok=True)
     key = os.getenv("IMPULSO_DATA_KEY",config.get("data_key", ""))
     if not key:
@@ -38,8 +45,11 @@ def runtime(secrets_config=None):
             with os.fdopen(fd,"wb") as stream:
                 stream.write(Fernet.generate_key())
         key = key_file.read_bytes().decode()
-    demo_only=public_demo_only(config)
-    store = EvaluationStore(directory/"history.sqlite3",key.encode(),synthetic_only=demo_only)
+    if demo_only and mode=='oidc' and user_claims is not None:
+        from web_research import ResearchEvaluationStore
+        store=ResearchEvaluationStore(directory/'history.sqlite3',key.encode(),claims=user_claims,config=config)
+    else:
+        store = EvaluationStore(directory/"history.sqlite3",key.encode(),synthetic_only=demo_only)
     transport=mail_transport(config,mode=mode,demo_only=demo_only)
     return mode,store,transport
 

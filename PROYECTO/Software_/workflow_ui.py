@@ -231,15 +231,13 @@ def workflow():
         st.info('Acceso profesional pendiente: configura OIDC y professional_emails en el servidor.')
         st.stop()
     try:
-        mode,store,transport = runtime(config)
+        mode,store,transport = runtime(config,user_claims=lambda: dict(st.user))
     except (ValueError,OSError) as exc:
         st.error(f"Configuración del servidor no disponible: {exc}")
         st.stop()
     if demo_only and mode!='oidc':
         st.info('El acceso profesional de la publicación requiere mode="oidc" y un proveedor de identidad configurado.')
         st.stop()
-    if demo_only:
-        st.info('ENTORNO PÚBLICO RESTRINGIDO · Registro de personas, carga ECG y USB deshabilitados. Solo consulta autorizada del historial existente de pruebas.')
     if mode=='demo':
         st.caption("Sesión profesional local")
     else:
@@ -331,6 +329,11 @@ def workflow():
             del st.query_params['report']
             st.rerun()
         st.stop()
+    research_only=getattr(store,'research_only',False)
+    if research_only:
+        st.info('INVESTIGACIÓN WEB · Solo identidades ficticias y ECG anonimizados. '
+                'Historial temporal cifrado (máximo 24 h; puede perderse al reiniciar). '
+                'Descargue el PDF. Sin USB ni correo.')
     routes=['Inicio','Registro','Análisis','Resultados','Historial']
     if not demo_only and healthypi_enabled(config):routes.append('HealthyPi 5')
     if st.session_state.get('route') not in routes:
@@ -349,12 +352,14 @@ def workflow():
     eid = st.session_state.get('evaluation_id')
     if route=='Inicio':
         st.subheader("Evaluaciones ECG")
-        st.caption("Registre a la persona evaluada para importar su ECG.")
+        st.caption('Cree una evaluación ficticia para importar un ECG anonimizado.' if research_only
+                   else "Registre a la persona evaluada para importar su ECG.")
         if eid:
             st.caption(f"Evaluación activa: {eid}. Finalízala antes de registrar otra persona.")
             st.button("Continuar evaluación",on_click=move,args=('Resultados' if st.session_state.get('analysis') else 'Análisis',),key='continue')
         else:
-            st.button("Nueva evaluación",type='primary',on_click=move,args=('Registro',),key='new',disabled=demo_only)
+            st.button("Nueva evaluación",type='primary',on_click=move,args=('Registro',),key='new',
+                      disabled=store.synthetic_only,width='stretch')
             if email_enabled() and not demo_only and (getattr(transport,'fictitious_only',False)
                                   or config.get('mail',{}).get('test_only') is True):
                 if st.button('Crear evaluación ficticia de correo',key='smtp_create_fixture'):
@@ -374,18 +379,23 @@ def workflow():
         if eid:
             st.info("Ya existe una evaluación activa. Vuelve a sus resultados para finalizarla.")
             st.stop()
-        if demo_only:
+        if store.synthetic_only:
             st.info('Registro deshabilitado: este entorno público no está habilitado para datos personales ni ECG reales.')
             st.stop()
-        st.subheader("Registro de la persona evaluada")
+        st.subheader('Registro de investigación' if research_only else "Registro de la persona evaluada")
         with st.form('person_registration',width=760):
-            first = st.text_input("Nombre",value='Persona' if demo_only else '',key='person_first',max_chars=80,disabled=demo_only)
-            last = st.text_input("Apellido",value='Ficticia' if demo_only else '',key='person_last',max_chars=80,disabled=demo_only)
-            age = st.number_input("Edad (años)",min_value=0,max_value=120,value=30,key='person_age',disabled=demo_only)
+            if research_only:
+                from web_research import FICTIONAL_PERSON, RESEARCH_CONSENT
+                first,last,age=(FICTIONAL_PERSON[k] for k in ('first_name','last_name','age'))
+                st.caption('Identidad administrativa: Persona Ficticia · 30 años ficticios. No introduzca datos personales.')
+            else:
+                first = st.text_input("Nombre",key='person_first',max_chars=80)
+                last = st.text_input("Apellido",key='person_last',max_chars=80)
+                age = st.number_input("Edad (años)",min_value=0,max_value=120,value=30,key='person_age')
             email = (st.text_input("Correo electrónico (opcional)",key='person_email',disabled=demo_only,
                                   help='Solo al confirmar el envío del informe.' if demo_only else None)
-                     if email_enabled() else '')
-            consent = st.checkbox("Confirmo que la persona autorizó procesar su ECG y conservar esta evaluación en mi historial.",key='person_consent')
+                     if email_enabled() and not research_only else '')
+            consent = st.checkbox(RESEARCH_CONSENT if research_only else "Confirmo que la persona autorizó procesar su ECG y conservar esta evaluación en mi historial.",key='person_consent')
             with st.expander('Información de la evaluación',expanded=False):
                 st.caption('Los datos corresponden a la persona evaluada; la identidad del operador se mantiene.')
                 st.caption(CONSENT_TEXT)

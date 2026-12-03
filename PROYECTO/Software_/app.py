@@ -1,5 +1,6 @@
 """IMPULSO P4-A. Run from project root with .venv's Streamlit module."""
 import hashlib
+from contextlib import nullcontext
 
 import streamlit as st
 
@@ -112,8 +113,10 @@ if route == 'Análisis':
             info = None
             if content is not None:
                 try:
+                    if getattr(store,'research_only',False):
+                        store.validate_source(st.session_state.auth_token,content)
                     info = inspect_upload(content)
-                except (ValueError, TypeError, OSError) as exc:
+                except (ValueError, TypeError, OSError, PermissionError) as exc:
                     st.error(f"Archivo incompatible: {exc}")
             if info is not None and content is not None and token is not None:
                 st.caption(f"{info['format']} · {info['total_samples']:,} muestras · {info['unit']}")
@@ -182,7 +185,9 @@ if route == 'Análisis':
                             config=AnalysisConfig(fs_csv=rc.fs_csv,channel=rc.channel,mains_hz=rc.mains_hz,
                                                   invert=rc.invert,max_bpm=rc.max_bpm,rr_deviation=rr_pct/100,
                                                   source_kind=rc.source_kind,detector=detector)
-                        with st.spinner("Procesando el registro completo…"):
+                        access=(store.processing_access(st.session_state.auth_token)
+                                if getattr(store,'research_only',False) else nullcontext())
+                        with access,st.spinner("Procesando el registro completo…"):
                             candidate = process_upload(content, config, quality_version=QUALITY_VERSION,
                                                        analysis_version=ANALYSIS_VERSION,research_settings_revision=research_revision())
                             store.save_analysis(st.session_state.auth_token, eid, candidate, content)
