@@ -81,10 +81,15 @@ def test_professional_switch_archived_references_preserves_history_and_pdf(local
             assert stored['report']['classification']['beats']==result.classification_info['beats']
             pdf=local.ensure_pdf(token,eid)
             reader=PdfReader(BytesIO(pdf))
-            assert len(reader.pages)==2
+            # New reports retain all episode times; record 200 has 112 archived
+            # candidates and a legible multipage episode table.
+            assert len(reader.pages)>2 if record=='200' else len(reader.pages)==2
             text=''.join(p.extract_text() for p in reader.pages)
-            assert f'MIT-BIH {record}' in text and 'DS2 archivado' in text and 'HealthyPi' not in text
-            assert 'archivados' in text and 'XGBoost' in text
+            assert f'MIT-BIH {record}' in text and 'HealthyPi' not in text and 'XGBoost' in text
+            from pdf_checks import technical_report
+            frozen=technical_report(reader)
+            assert frozen['classification']['archived_result'] is True
+            assert frozen['classification']['patterns']==stored['report']['classification']['patterns']
 
 
 def test_unknown_public_record_does_not_accept_a_path():
@@ -105,7 +110,7 @@ def test_public_record_switch_clears_previous_pdf_and_never_opens_private_histor
             assert not app.exception and not app.get('file_uploader')
             assert 'auth_token' not in app.session_state
             pages=PdfReader(BytesIO(app.session_state['public_demo_mit_pdf_bytes'])).pages
-            assert len(pages)==2
+            assert len(pages)>2 if record=='200' else len(pages)==2
             assert f'MIT-BIH {record}' in ''.join(p.extract_text() for p in pages)
 
 

@@ -116,9 +116,11 @@ def test_local_selector_comparison_pdf_and_person_cleanup(tmp_path,monkeypatch):
         assert record['report']['metrics']==result.metrics
         assert record['report']['detector']==integration.NAMES[method]
         pdf=store.ensure_pdf(token,eid)
-        text='\n'.join(page.extract_text() for page in PdfReader(BytesIO(pdf)).pages)
-        assert f'Algoritmo QRS seleccionado: {integration.NAMES[method]}' in text
-        assert '30000 muestras' in text and f"{result.metrics['n_peaks']:.2f}" in text
+        reader=PdfReader(BytesIO(pdf))
+        text='\n'.join(page.extract_text() for page in reader.pages)
+        assert integration.NAMES[method] in text and '30000muestras' in ''.join(text.split())
+        from pdf_checks import technical_report
+        assert technical_report(reader)==record['report']
     with patch.object(integration,'run_detector',wraps=integration.run_detector) as dispatch:
         app.button(key='qrs_compare').click().run()
         assert not app.exception and dispatch.call_count==2
@@ -162,5 +164,8 @@ def test_real_basal_upload_xqrs_full_record_and_pdf(tmp_path,monkeypatch):
     assert result.acquisition['analysis_scope']=='full_record'
     report=store.get(token,eid)['report']
     assert report['metrics']==result.metrics and report['detector']=='XQRS'
-    text='\n'.join(page.extract_text() for page in PdfReader(BytesIO(store.ensure_pdf(token,eid))).pages)
-    assert '31350 muestras' in text and '31.35' in text and 'XQRS' in text and '93.30' in text
+    reader=PdfReader(BytesIO(store.ensure_pdf(token,eid)))
+    text='\n'.join(page.extract_text() for page in reader.pages)
+    assert '31350muestras' in ''.join(text.split()) and 'XQRS' in text and '93,3' in text
+    from pdf_checks import technical_report
+    assert technical_report(reader)==report

@@ -251,11 +251,15 @@ def test_ui_upload_history_pdf_and_isolation(local,local_profile,monkeypatch):
     record=local.get(token,eid)
     assert matches_stored_analysis(result,record['report'])
     app.segmented_control(key='section').set_value('Clasificación y ritmo').run()
-    assert not app.exception and any('Secuencias candidatas' in h.value for h in app.subheader)
+    assert not app.exception and any('Patrones candidatos de ritmo' in h.value for h in app.subheader)
+    cards={m.label:m.value for m in app.metric}
+    assert all(cards[name]=='0' for name in ('Bigeminismo','Trigeminismo','Parejas','Rachas'))
     assert not any('no disponible' in v.value.lower() for v in app.info)
     pdf=local.ensure_pdf(token,eid);reader=PdfReader(BytesIO(pdf));text=''.join(p.extract_text() for p in reader.pages)
-    assert 'ADC' in text and 'nominal' in text and '360 Hz' in text and 'Secuencias candidatas' in text
+    assert 'ADC' in text and 'nominal' in text and '360 Hz' in text and 'Secuencias de ritmo candidatas' in text
     assert 'HealthyPi' not in text
+    # Acquisition provenance and the final disclaimer stay in the two-page
+    # report; no third page containing only the closing warning.
     assert len(reader.pages)==2
     # Subsequent unrelated upload cannot inherit the previous predictions.
     monkeypatch.delenv('IMPULSO_BITALINO_PROFILES')

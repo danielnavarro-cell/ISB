@@ -107,9 +107,12 @@ def test_pdf_and_snapshots_span_whole_record(archived):
     assert record['overview']['time'][-1]==29.999
     assert record['plot']['time'][-1]==10
     assert record['report']['acquisition']['samples']==30000
-    text='\n'.join(p.extract_text() for p in PdfReader(BytesIO(store.ensure_pdf(token,eid))).pages)
-    assert 'Análisis del registro completo' in text and 'Mediciones globales del registro' in text
-    assert 'Vista global del registro' in text and '30000 muestras' in text
+    reader=PdfReader(BytesIO(store.ensure_pdf(token,eid)))
+    text='\n'.join(p.extract_text() for p in reader.pages)
+    assert 'Mediciones del registro' in text and 'Vista general del ECG' in text
+    assert '30000muestras' in ''.join(text.split())
+    from pdf_checks import technical_report
+    assert technical_report(reader)==record['report']
 
 
 def test_qr_link_requires_login_and_owner(archived):
@@ -128,7 +131,9 @@ def test_qr_link_requires_login_and_owner(archived):
     assert not app.exception and app.error and not any(e.key=='linked_pdf' for e in app.get('bidi_component'))
 
 
-def test_modal_has_qr_and_email_is_optional(archived):
+def test_modal_has_qr_and_email_is_optional(archived,monkeypatch):
+    # Explicitly exercise missing configuration, independent of local Secrets.
+    monkeypatch.setenv('IMPULSO_PUBLIC_URL','')
     store,token,eid=archived
     app=AppTest.from_file(str(ROOT/'Software_/app.py'),default_timeout=30)
     app.session_state['auth_token']=token

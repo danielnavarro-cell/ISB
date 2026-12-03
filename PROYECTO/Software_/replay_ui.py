@@ -56,8 +56,8 @@ def replay_monitor():
     replay.advance()
     st.subheader('Monitor · reproducción de ECG grabado a 1×')
     st.caption('Reproducción de archivo · Detecciones provisionales, sin validación clínica.')
-    if replay.acquisition['unit']=='ADC':st.warning('Señal ADC sin calibración en mV.')
-    elif replay.acquisition['unit']=='u. originales':st.warning('Amplitud sin calibración física; confirme la frecuencia del CSV.')
+    if replay.acquisition['unit']=='ADC':st.info('Señal ADC sin calibración en mV.')
+    elif replay.acquisition['unit']=='u. originales':st.info('Amplitud sin calibración física; confirme la frecuencia del CSV.')
     with st.container(horizontal=True):
         st.button('Iniciar',key='replay_start',on_click=_control,args=('start',),disabled=replay.state!='listo')
         st.button('Pausar',key='replay_pause',on_click=_control,args=('pause',),disabled=replay.state!='reproduciendo')
@@ -78,8 +78,8 @@ def replay_monitor():
     if replay.quality_error:
         st.warning('No se pudo continuar la evaluación de calidad: '+replay.quality_error+
                    '. La reproducción ECG continúa; los intervalos pendientes no se acreditan.')
-    for warning in replay.processor.warnings:
-        st.warning(warning)
+    if replay.processor.warnings:
+        st.warning(' '.join(dict.fromkeys(replay.processor.warnings)))
     if replay.last_error:
         st.error(replay.last_error)
     if replay.state=='detenido':

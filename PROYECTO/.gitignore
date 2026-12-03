@@ -10,3 +10,18 @@ Data/
 resultados_bitalino/
 *.sqlite3
 *.db
+
+# IMPULSO: never publish local acquisition bindings, private state or outputs.
+.env.*
+.impulso_private/
+.impulso_runtime/
+config_local/
+features_out/
+detector_output/
+entregas_locales/
+modelos_externos/
+.pytest_tmp*/
+*.sqlite3-*
+*.key
+*.pem
+*.log

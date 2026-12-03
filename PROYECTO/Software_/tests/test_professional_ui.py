@@ -46,8 +46,8 @@ def test_professional_upload_analysis_pdf_history_and_reset(local):
     app.segmented_control(key='route').set_value('Resultados').run()
     app.button(key='finish_evaluation').click().run()
     pdf=local.ensure_pdf(token,eid)
-    text='\n'.join(p.extract_text() for p in PdfReader(BytesIO(pdf)).pages)
-    assert 'XQRS' in text and result.analysis_id in text and 'Limitaciones' in text
+    reader=PdfReader(BytesIO(pdf));text='\n'.join(p.extract_text() for p in reader.pages)
+    assert 'XQRS' in text and result.analysis_id in str(reader.metadata.subject) and 'Alcance de los resultados' in text
     app.button(key='finish_no').click().run()
     assert app.session_state['analysis'] is None
     app.segmented_control(key='route').set_value('Historial').run()

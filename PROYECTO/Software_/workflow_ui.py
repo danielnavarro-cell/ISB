@@ -2,7 +2,7 @@
 import hashlib
 import streamlit as st
 from uuid import UUID
-from mail_service import MailService, MAIL_ERROR_MESSAGES
+from mail_service import MailService, MAIL_ERROR_MESSAGES,mail_error_code,is_fictitious_mail_report,email_enabled
 from workflow_runtime import runtime, clear_evaluation_state, public_demo_only
 from evaluation_store import validate_person, CONSENT_TEXT
 from private_pdf_download import private_pdf_download
@@ -10,6 +10,7 @@ from access_entry import entry_gate, show_app_qr
 from p4_charts import snapshot_figure
 from quality_ui import show_analysis_notices
 from app_features import healthypi_enabled
+from classification_presentation import reference_title,reference_context
 
 
 def move(route):
@@ -35,16 +36,52 @@ def finish_dialog(store, transport, eid):
             st.session_state.pop("finish_open",None)
             st.rerun()
         return
-    st.write("Informe disponible para descarga o envío.")
-    st.caption(f"Evaluación {eid} · {record['person']['first_name']} {record['person']['last_name']}")
+    if st.session_state.get('_finish_export_eid')!=eid:
+        for field in ('mail_phase','mail_recipient','mail_code','demo_mailbox','qr_requested'):
+            st.session_state.pop(field,None)
+        st.session_state['_finish_export_eid']=eid
+    st.subheader("Informe listo para exportar")
+    if record.get('report',{}).get('source_kind')=='public_reference':
+        st.caption(reference_title(record['report']['acquisition'])+' · no es el ECG de la ficha administrativa.')
+    else:st.caption(f"{record['person']['first_name']} {record['person']['last_name']} · {record['person']['age']} años")
+    acquisition=record.get('report',{}).get('acquisition',{})
+    st.caption(f"{acquisition.get('duration_s',0):.1f} s · {acquisition.get('samples',0):,} muestras · "
+               f"{acquisition.get('unit','unidad no registrada')}")
     private_pdf_download("Descargar PDF",pdf,f"IMPULSO_{eid}.pdf",key="finish_download")
-    if transport.simulated:
-        st.info('Envío por correo no configurado. Descargue el informe PDF.')
+    if not email_enabled():
+        with st.container(horizontal=True):
+            if st.button('Consultar historial',icon=':material/history:',key='finish_history',on_click=move,args=('Historial',)):
+                st.session_state.pop('finish_open',None)
+                st.rerun()
+            if st.button('QR para abrir IMPULSO',icon=':material/qr_code:',key='finish_qr'):
+                st.session_state.qr_requested=eid
+        if st.session_state.get('qr_requested')==eid:show_app_qr(key='finish_qr_'+eid)
+        with st.container(horizontal=True):
+            if st.button('Finalizar y volver al inicio',type='primary',key='finish_no'):
+                try:
+                    store.finalize(token,eid)
+                    request_cleanup()
+                except (ValueError,PermissionError) as exc:st.error(str(exc))
+            if st.button('Volver a resultados',key='finish_back'):
+                st.session_state.pop('finish_open',None)
+                st.rerun()
+        return
+    configuration_error=getattr(transport,'configuration_error',None)
+    test_blocked=getattr(transport,'fictitious_only',False) and not is_fictitious_mail_report(record)
+    if configuration_error:
+        st.info(configuration_error)
+    elif transport.simulated:
+        st.caption('Correo simulado: no se enviarán mensajes reales.')
+    elif getattr(transport,'fictitious_only',False):
+        st.info('SMTP real en prueba controlada: solo evaluación ficticia integrada y destinatarios autorizados.')
+    if test_blocked:
+        st.warning('Este registro no es la evaluación ficticia integrada. En Inicio puedes crear la prueba de correo; conserva este PDF o finaliza sin enviarlo.')
     with st.container(horizontal=True):
-        if st.button("QR para abrir IMPULSO",key="finish_qr"):
-            st.session_state.qr_requested = eid
-        if st.button("Enviar al correo",key="finish_yes",disabled=transport.simulated):
+        if st.button("Enviar al correo",icon=':material/mail:',key="finish_yes",disabled=bool(configuration_error) or test_blocked):
             st.session_state.mail_phase = True
+        if st.button("QR para abrir IMPULSO",icon=':material/qr_code:',key="finish_qr"):
+            st.session_state.qr_requested = eid
+    with st.container(horizontal=True):
         if st.button("Finalizar sin exportar",key="finish_no"):
             try:
                 store.finalize(token,eid)
@@ -55,19 +92,32 @@ def finish_dialog(store, transport, eid):
             st.session_state.pop("mail_phase",None)
             st.session_state.pop("finish_open",None)
             st.rerun()
+        if st.button('Consultar historial',icon=':material/history:',key='finish_history',on_click=move,args=('Historial',)):
+            st.session_state.pop('mail_phase',None)
+            st.session_state.pop('finish_open',None)
+            st.rerun()
     if st.session_state.get('qr_requested')==eid:
-        show_app_qr()
-    if transport.simulated or not st.session_state.get("mail_phase"):
+        show_app_qr(key='finish_qr_'+eid)
+    if configuration_error or test_blocked or not st.session_state.get("mail_phase"):
         return
     service = MailService(store,transport)
     if transport.simulated:
-        st.info("Correo SIMULADO: no se enviarán mensajes ni adjuntos a ninguna dirección.")
+        st.caption("Verificación de prueba; el código se muestra en el buzón simulado.")
+    elif st.button('Comprobar conexión SMTP',key='mail_check_connection'):
+        try:
+            with st.spinner('Comprobando TLS y autenticación SMTP…'):
+                transport.check_connection()
+            st.success('Conexión TLS y autenticación SMTP correctas. No se ha enviado ningún mensaje.')
+        except Exception as exc:
+            st.error(MAIL_ERROR_MESSAGES[mail_error_code(exc)])
     recipient = st.text_input("Destinatario del PDF",value=record['person'].get('email',''),key="mail_recipient")
     if st.button("Solicitar código de verificación",key="mail_request_code"):
         try:
-            code = service.request_verification(token,eid,recipient)
+            with st.spinner('Solicitando código de verificación…'):
+                code = service.request_verification(token,eid,recipient)
             st.session_state.demo_mailbox = (recipient.strip(),code)
-            st.success("Solicitud de verificación aceptada. El mensaje no contiene el reporte ECG.")
+            st.success("Verificación SIMULADA: consulta el código de prueba mostrado abajo; no hubo envío real." if transport.simulated else
+                       "Solicitud de verificación aceptada por el servidor SMTP. El mensaje no contiene el reporte ECG; entrega no confirmada.")
         except (ValueError,PermissionError) as exc:
             st.error(str(exc))
     simulated = st.session_state.get("demo_mailbox")
@@ -77,7 +127,16 @@ def finish_dialog(store, transport, eid):
     if st.button("Validar código",key="mail_verify"):
         try:
             service.verify(token,eid,recipient,code)
-            st.success("Destinatario verificado para esta evaluación durante 10 minutos.")
+        except (ValueError,PermissionError) as exc:
+            st.error(str(exc))
+    if recipient.strip():
+        try:
+            verification=service.verification_status(token,eid,recipient)
+            if verification=='verificado':
+                st.success('Destinatario verificado para esta evaluación. Validez: hasta 10 minutos desde la solicitud del código.')
+            elif verification=='pendiente':st.info('Código pendiente de validación. Revisa tu correo y spam.')
+            elif verification=='caducado':st.warning('Código vencido. Solicita uno nuevo para continuar.')
+            elif verification=='bloqueado':st.warning('Se agotaron los cinco intentos. Solicita un código nuevo.')
         except (ValueError,PermissionError) as exc:
             st.error(str(exc))
     st.write(f"Destinatario que recibiría el PDF: **{recipient}**")
@@ -118,9 +177,13 @@ def stored_results(record):
     if not report:
         st.info("Evaluación registrada; todavía no contiene un análisis.")
         return
-    st.write(f"{record['person']['first_name']} {record['person']['last_name']} · {record['person']['age']} años")
+    public=report.get('source_kind')=='public_reference'
+    if public:
+        st.subheader(reference_title(report['acquisition']))
+        st.caption(reference_context(report['acquisition'],report.get('classification')))
+    else:st.write(f"{record['person']['first_name']} {record['person']['last_name']} · {record['person']['age']} años")
     with st.container(horizontal=True,gap='medium'):
-        for key,label in [('bpm','FC estimada · BPM'),('n_peaks','Picos detectados'),('mean_rr_ms','RR medio · ms'),('sdnn_rr_ms','SD de RR · ms')]:
+        for key,label in [('bpm','FC estimada · BPM'),('n_peaks','QRS detectados'),('mean_rr_ms','RR medio · ms'),('sdnn_rr_ms','SD de RR · ms')]:
             value=report['metrics'].get(key)
             st.metric(label,'—' if value is None else (str(value) if key=='n_peaks' else f'{value:.1f}'),border=True,width='stretch')
     info=report.get('detector_info') or {}
@@ -128,11 +191,14 @@ def stored_results(record):
     scope = report.get('analysis_scope','segment')
     fixture=(report.get('classification') or {}).get('adaptation',{}).get('source_origin')=='synthetic_fixture'
     show_analysis_notices(report.get('cautions',[]),unit=unit,
-                          synthetic=bool(record.get('synthetic')) or report.get('source_kind')=='synthetic' or fixture)
+                          synthetic=bool(record.get('synthetic')) or report.get('source_kind')=='synthetic' or fixture,
+                          classification_available=bool((report.get('classification') or {}).get('available')),public_reference=public)
     st.caption(f"{report.get('detector','Método no registrado')} · {unit} · "
                +('Registro completo' if scope=='full_record' else 'Segmento histórico'))
-    with st.expander('Información del análisis',expanded=False):
+    with st.expander('Información técnica y alcance',expanded=False):
+        if public:st.caption(f"Ficha administrativa vinculada: {record['person']['first_name']} {record['person']['last_name']}; no es la fuente del ECG público.")
         st.json(report['metrics'])
+        if report.get('quality_summary'):st.json(report['quality_summary'],expanded=False)
         st.caption(f"Detector guardado: {report.get('detector','histórico sin método declarado')} · "
                    f"versión: {info.get('version','no registrada')} · "
                    f"análisis: {report.get('analysis_version','histórico sin versión explícita')} · "
@@ -140,12 +206,16 @@ def stored_results(record):
         st.caption('Métricas del registro completo' if scope=='full_record' else 'Evaluación histórica de un segmento; no se recalculó ni convirtió a registro completo.')
         for caution in dict.fromkeys(report.get('cautions',[])):st.caption(caution)
     if record.get('overview'):
-        st.plotly_chart(snapshot_figure(record['overview'],unit),width='stretch',key='stored_overview',
+        st.plotly_chart(snapshot_figure(record['overview'],unit,overview=True),width='stretch',key='stored_overview',
                         alt='Vista global del registro analizado, con candidatos R.')
     st.plotly_chart(snapshot_figure(record['plot'],unit),width='stretch',key='stored_detail',
                     alt='Detalle ECG conservado con candidatos R sin verificación manual.')
     from classification_ui import show_classification
-    show_classification(report.get('classification'),key='stored_ml')
+    from p4_pipeline import matches_stored_analysis
+    current=st.session_state.get('analysis')
+    current=current if current is not None and matches_stored_analysis(current,report) else None
+    show_classification(report.get('classification'),key='stored_ml_'+str(report.get('analysis_id') or record['evaluation_id']),
+                        result=current,stored_plot=record.get('overview') or record.get('plot'),unit=unit,show_notice=False)
     st.caption('Regla RR preliminar; no confirma arritmias.')
 
 
@@ -285,6 +355,20 @@ def workflow():
             st.button("Continuar evaluación",on_click=move,args=('Resultados' if st.session_state.get('analysis') else 'Análisis',),key='continue')
         else:
             st.button("Nueva evaluación",type='primary',on_click=move,args=('Registro',),key='new',disabled=demo_only)
+            if email_enabled() and not demo_only and (getattr(transport,'fictitious_only',False)
+                                  or config.get('mail',{}).get('test_only') is True):
+                if st.button('Crear evaluación ficticia de correo',key='smtp_create_fixture'):
+                    from workflow_runtime import synthetic_ecg
+                    from p4_pipeline import analyze_file,AnalysisConfig
+                    content=synthetic_ecg()
+                    with st.spinner('Preparando evaluación ficticia…'):
+                        result=analyze_file(content,AnalysisConfig(source_kind='synthetic'))
+                        fixture_id=store.create(token,dict(first_name='Persona',last_name='Ficticia',age=30,email=''),True,True)
+                        store.save_analysis(token,fixture_id,result,content)
+                    st.session_state.evaluation_id=fixture_id
+                    st.session_state.analysis=result
+                    st.session_state.next_route='Resultados'
+                    st.rerun()
         st.stop()
     if route=='Registro':
         if eid:
@@ -298,8 +382,9 @@ def workflow():
             first = st.text_input("Nombre",value='Persona' if demo_only else '',key='person_first',max_chars=80,disabled=demo_only)
             last = st.text_input("Apellido",value='Ficticia' if demo_only else '',key='person_last',max_chars=80,disabled=demo_only)
             age = st.number_input("Edad (años)",min_value=0,max_value=120,value=30,key='person_age',disabled=demo_only)
-            email = st.text_input("Correo electrónico (opcional)",key='person_email',disabled=demo_only,
-                                  help='En la versión pública se solicita únicamente al confirmar el envío del PDF ficticio.' if demo_only else None)
+            email = (st.text_input("Correo electrónico (opcional)",key='person_email',disabled=demo_only,
+                                  help='Solo al confirmar el envío del informe.' if demo_only else None)
+                     if email_enabled() else '')
             consent = st.checkbox("Confirmo que la persona autorizó procesar su ECG y conservar esta evaluación en mi historial.",key='person_consent')
             with st.expander('Información de la evaluación',expanded=False):
                 st.caption('Los datos corresponden a la persona evaluada; la identidad del operador se mantiene.')
@@ -324,9 +409,11 @@ def workflow():
         selected = st.selectbox("Evaluación guardada",list(options),key='history_selected',
                                 format_func=lambda k:f"{options[k]['created'][:10]} · {options[k]['person']['first_name']} {options[k]['person']['last_name']} · {options[k]['status']} · {k[:8]}")
         record = store.get(token,selected)  # Never trust a selected/query id without authorization.
-        simulation = 'SIMULADO · ' if record.get('delivery',{}).get('simulated') else ''
-        st.caption(f"ID {selected} · envío: {simulation}{record['mail_status']}")
-        if record.get('delivery'):
+        st.caption('Evaluación finalizada' if record['status']=='finalizada' else 'Evaluación en curso')
+        if email_enabled():
+            simulation = 'SIMULADO · ' if record.get('delivery',{}).get('simulated') else ''
+            st.caption(f"ID {selected} · envío: {simulation}{record['mail_status']}")
+        if email_enabled() and record.get('delivery'):
             st.caption(f"Destinatario confirmado: {record['delivery']['recipient']}")
         stored_results(record)
         if record['status']=='finalizada' and record['has_pdf']:
@@ -343,7 +430,13 @@ def workflow():
         st.info("Registra primero una evaluación autorizada.")
         st.stop()
     record = store.get(token,eid)
-    st.caption(f"Persona evaluada: {record['person']['first_name']} {record['person']['last_name']} · ID {eid}")
+    public_context=(record.get('report') or {}).get('source_kind')=='public_reference' or st.session_state.get('source')=='MIT-BIH · XGBoost experimental'
+    if public_context:
+        st.caption('Referencia pública · independiente de la ficha administrativa.')
+    else:
+        with st.container(border=True):
+            st.markdown(f"**{record['person']['first_name']} {record['person']['last_name']}**")
+            st.caption(f"Persona evaluada · {record['person']['age']} años")
     if route=='Resultados':
         if record.get('report'):
             if st.button('Finalizar evaluación',key='finish_evaluation',type='primary'):

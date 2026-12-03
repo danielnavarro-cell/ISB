@@ -29,8 +29,8 @@ def contrast(a,b):
 
 
 @pytest.mark.parametrize('mode,bg,panel,text,muted,accent,purple,border',[
-    ('light','#F7F8FA','#FFFFFF','#14243D','#64748B','#B91C3C','#7656A8','#E2E8F0'),
-    ('dark','#101827','#1B293D','#F8FAFC','#CBD5E1','#FB7185','#B59AF2','#344157')])
+    ('light','#F2F7F8','#FFFFFF','#17334A','#546B7B','#087F83','#087F83','#DCE5E9'),
+    ('dark','#101827','#1B293D','#F8FAFC','#CBD5E1','#5DD6D0','#5DD6D0','#344157')])
 def test_native_palette_and_readable_text(mode,bg,panel,text,muted,accent,purple,border):
     p=app_theme.get_palette(mode)
     assert [p[k] for k in ('background','panel','text','muted','accent','filtered','border')]==[bg,panel,text,muted,accent,purple,border]
@@ -50,7 +50,7 @@ def test_parallel_sessions_do_not_share_mutable_palette(monkeypatch):
         return [app_theme.get_palette()['background'] for _ in range(100)]
     with ThreadPoolExecutor(max_workers=2) as pool:
         light,dark=list(pool.map(tokens,('light','dark')))
-    assert set(light)=={'#F7F8FA'} and set(dark)=={'#101827'}
+    assert set(light)=={'#F2F7F8'} and set(dark)=={'#101827'}
 
 
 def trace_values(fig):
@@ -103,5 +103,5 @@ def test_pdf_print_identity_is_independent_of_ui_theme(setup,monkeypatch):
         content.append([page.extract_text() for page in pages])
         streams.append([page.get_contents().get_data() for page in pages])
     assert content[0]==content[1] and streams[0]==streams[1]
-    assert PDF_PALETTE['raw']=='#14243D'
+    assert PDF_PALETTE['raw']=='#17334A'
     assert json.dumps(record,sort_keys=True)==original

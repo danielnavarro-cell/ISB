@@ -1,5 +1,6 @@
 """Decoupled transport and verified-recipient workflow. Defaults never send mail."""
 from dataclasses import dataclass
+from contextlib import contextmanager
 from email.message import EmailMessage
 from email.utils import make_msgid
 import hashlib
@@ -11,8 +12,26 @@ import ssl
 import time
 
 SUBJECT = "IMPULSO | Resultados de tu análisis electrocardiográfico"
+# Local final release: deliberately suspended, not controlled by browser state
+# or inherited SMTP credentials. Keep the implementation for later reactivation.
+EMAIL_ENABLED = False
+
+
+def email_enabled():
+    return EMAIL_ENABLED
+
+
+class DisabledTransport:
+    simulated = True
+    disabled = True
+    configuration_error = None
+
+    def send(self,*args,**kwargs):
+        raise ValueError('El envío de correo está suspendido temporalmente.')
+
+
 MAIL_ERROR_MESSAGES = {
-    'authentication_failed':'El proveedor rechazó la autenticación SMTP. Revisa las credenciales privadas del servidor.',
+    'authentication_failed':'El proveedor rechazó la autenticación SMTP. Para Gmail, comprueba la contraseña de aplicación y la cuenta en la terminal que inició IMPULSO (535/5.7.8: credenciales no aceptadas).',
     'recipient_refused':'El proveedor rechazó la dirección destinataria.',
     'sender_refused':'El proveedor rechazó el remitente. Comprueba que está autorizado.',
     'connection_failed':'No se pudo conectar al servidor SMTP. Revisa host, puerto y conectividad.',
@@ -56,6 +75,14 @@ class RecipientNotAllowed(ValueError):
     pass
 
 
+def is_fictitious_mail_report(payload):
+    """Only the integrated generated fixture qualifies for controlled SMTP."""
+    person=payload.get('person',{})
+    return (payload.get('synthetic') is True and payload.get('report',{}).get('source_kind')=='synthetic'
+            and person.get('first_name')=='Persona' and person.get('last_name')=='Ficticia'
+            and person.get('age')==30 and not person.get('email'))
+
+
 class MockTransport:
     simulated = True
     configuration_error: str | None = None
@@ -71,7 +98,7 @@ class MockTransport:
 
 class SMTPTransport:
     simulated = False
-    def __init__(self, host, port, username, password, sender, tls_mode="starttls",allowed_recipients=None):
+    def __init__(self, host, port, username, password, sender, tls_mode="starttls",allowed_recipients=None,fictitious_only=False):
         if not all((host,username,password,sender)) or tls_mode not in ("starttls","ssl"):
             raise ValueError("SMTP requiere configuración completa y TLS.")
         try:
@@ -83,6 +110,34 @@ class SMTPTransport:
         self.host,self.port,self.username,self.password = host,int(port),username,password
         self.sender,self.tls_mode = normalize_email(sender),tls_mode
         self.allowed_recipients=None if allowed_recipients is None else {normalize_email(v) for v in allowed_recipients}
+        self.fictitious_only=bool(fictitious_only)
+
+    @contextmanager
+    def _connection(self):
+        context=ssl.create_default_context()
+        client=smtplib.SMTP_SSL(self.host,self.port,timeout=20,context=context) if self.tls_mode=='ssl' else smtplib.SMTP(self.host,self.port,timeout=20)
+        try:
+            if self.tls_mode=='starttls':client.starttls(context=context)
+            # STARTTLS clears the old capabilities. Discover AUTH again over
+            # TLS. One PLAIN attempt preserves Gmail's original 535 rejection;
+            # login() may otherwise retry LOGIN and hide it as a disconnect.
+            client.ehlo()
+            if 'PLAIN' in client.esmtp_features.get('auth','').upper().split():
+                client.auth('PLAIN',lambda challenge=None:'\0'+self.username+'\0'+self.password)
+            else:
+                client.login(self.username,self.password)
+            yield client
+        finally:
+            # QUIT cannot revoke a completed DATA acceptance or mask an AUTH
+            # exception. Always release the socket, including failed logins.
+            try:client.quit()
+            except (smtplib.SMTPException,OSError):pass
+            finally:client.close()
+
+    def check_connection(self):
+        """TLS and authentication only; never sends mail or patient data."""
+        with self._connection():pass
+        return True
 
     def send(self, recipient, subject, body, pdf=None, request_id=""):
         recipient = normalize_email(recipient)
@@ -94,15 +149,10 @@ class SMTPTransport:
         message.set_content(body)
         if pdf:
             message.add_attachment(pdf,maintype="application",subtype="pdf",filename="IMPULSO_resultados.pdf")
-        context = ssl.create_default_context()
-        client = smtplib.SMTP_SSL(self.host,self.port,timeout=20,context=context) if self.tls_mode=="ssl" else smtplib.SMTP(self.host,self.port,timeout=20)
-        with client:
-            if self.tls_mode=="starttls":
-                client.starttls(context=context)
-            client.login(self.username,self.password)
+        with self._connection() as client:
             refused = client.send_message(message)
             if refused:
-                raise OSError("El proveedor no aceptó al destinatario.")
+                raise smtplib.SMTPRecipientsRefused(refused)
         return Receipt(True,False,message['Message-ID'])
 
 
@@ -113,6 +163,23 @@ class MailService:
     def _digest(self, eid, recipient, nonce, code):
         return hmac.new(self.store.key,f"{eid}\0{recipient}\0{nonce}\0{code}".encode(),hashlib.sha256).hexdigest()
 
+    def _check_test_record(self,row):
+        if getattr(self.transport,'fictitious_only',False) and not is_fictitious_mail_report(self.store.unpack(row['payload'])):
+            raise ValueError('SMTP de prueba admite solo la evaluación ficticia integrada. Créala desde Inicio; PDF y QR siguen disponibles para los demás registros.')
+
+    def verification_status(self,token,eid,recipient):
+        """Owner-scoped UI state; never returns a code, nonce or digest."""
+        recipient=normalize_email(recipient)
+        with self.store.db() as db:
+            self.store._owned(db,token,eid)
+            challenge=db.execute('SELECT * FROM verification WHERE evaluation=?',(eid,)).fetchone()
+            if challenge is None or self.store.cipher.decrypt(challenge['recipient']).decode()!=recipient:
+                return 'no_solicitada'
+            if challenge['expires']<=time.time():return 'caducado'
+            # A successful fifth attempt is valid; a failed fifth is locked.
+            if challenge['verified']:return 'verificado'
+            return 'bloqueado' if challenge['tries']>=5 else 'pendiente'
+
     def request_verification(self, token, eid, recipient):
         recipient = normalize_email(recipient)
         code = f"{secrets.randbelow(1000000):06d}"
@@ -120,6 +187,7 @@ class MailService:
         with self.store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = self.store._owned(db,token,eid)
+            self._check_test_record(row)
             if row['status']=='finalizada' or row['mail_status'] in ('aceptado','pendiente') or row['pdf'] is None:
                 raise ValueError("No se puede verificar destinatario en este estado.")
             old = db.execute("SELECT requested FROM verification WHERE evaluation=?",(eid,)).fetchone()
@@ -147,6 +215,7 @@ class MailService:
         with self.store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = self.store._owned(db,token,eid)
+            self._check_test_record(row)
             challenge = db.execute("SELECT * FROM verification WHERE evaluation=?",(eid,)).fetchone()
             valid = (challenge is not None and challenge['expires']>time.time() and challenge['tries']<5
                      and self.store.cipher.decrypt(challenge['recipient']).decode()==recipient
@@ -166,6 +235,7 @@ class MailService:
         with self.store.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = self.store._owned(db,token,eid)
+            self._check_test_record(row)
             if row['mail_status'] in ('aceptado','pendiente'):
                 delivery = self.store.unpack(row['payload']).get('delivery',{})
                 if delivery.get('recipient') != recipient:

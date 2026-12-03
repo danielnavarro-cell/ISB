@@ -23,7 +23,8 @@ def get_palette(mode=None):
     theme = {**_theme, **_theme.get(mode, {})}
     return dict(accent=theme['primaryColor'],panel=theme['secondaryBackgroundColor'],
                 background=theme['backgroundColor'],text=theme['textColor'],border=theme['borderColor'],
-                raw=theme['textColor'],filtered=theme['violetColor'],marker=theme['primaryColor'],
+                raw=theme['textColor'],filtered=theme['primaryColor'],marker=theme['grayTextColor'],
+                supraventricular=theme['violetColor'],ventricular=theme['redColor'],
                 quality=theme['violetColor'],muted=theme['grayColor'],muted_text=theme['grayTextColor'],
                 button_text='#101827' if mode=='dark' else '#FFFFFF')
 
@@ -34,7 +35,9 @@ def chart_template():
 
 # Static light defaults remain for offline tools. Live UI must call get_palette().
 PALETTE = get_palette('light')
-PDF_PALETTE = dict(table='#F0EDF6',raw='#14243D',filtered='#7656A8',marker='#B91C3C',axis='#566276',text='#202631')
+PDF_PALETTE = dict(table='#E8F2F3',background='#F2F7F8',border='#DCE5E9',
+                   raw='#17334A',filtered='#087F83',marker='#546B7B',axis='#546B7B',text='#17334A',
+                   supraventricular='#7656A8',ventricular='#A34B62',muted_text='#546B7B')
 CHART_TEMPLATE = 'plotly_white'
 
 
@@ -48,6 +51,15 @@ def qrs_styles():
 
 
 QRS_STYLES = qrs_styles()
+
+
+def aami_styles(palette=None):
+    """Class colors/shapes are presentation categories, not clinical severity."""
+    palette=get_palette() if palette is None else palette
+    return {'N':dict(color=palette['raw'],symbol='circle-open'),
+            'S':dict(color=palette['supraventricular'],symbol='square-open'),
+            'V':dict(color=palette['ventricular'],symbol='triangle-up-open'),
+            'F':dict(color=palette['muted_text'],symbol='x')}
 
 
 def download_css():

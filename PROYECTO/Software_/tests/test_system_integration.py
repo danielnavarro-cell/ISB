@@ -109,7 +109,8 @@ def test_professional_ml_history_pdf_permissions_and_theme(local,public_analysis
     assert matches_stored_analysis(result,record['report'])
     assert record['report']['classification']==result.classification_info
     app.segmented_control(key='section').set_value('Clasificación y ritmo').run()
-    assert not app.exception and any('S y F' in w.value for w in app.warning)
+    assert not app.exception and any('XGBoost experimental' in w.value for w in app.warning)
+    assert any('Información técnica y alcance · Clasificación' in e.label for e in app.expander)
     # The appearance control must not trigger model execution or alter data.
     with patch('ecg_system.analyze_public_reference',side_effect=AssertionError('unnecessary inference')):
         for theme in ('Oscuro','Claro'):
@@ -123,8 +124,12 @@ def test_professional_ml_history_pdf_permissions_and_theme(local,public_analysis
     pages=PdfReader(BytesIO(pdf)).pages
     assert len(pages)==2
     text=''.join(p.extract_text() for p in pages)
-    assert 'XGBoost' in text and '1862 latidos clasificados' in text and '6 excluidos' in text
-    assert 'REFERENCIA PÚBLICA' in text and result.analysis_id in text
+    assert 'XGBoost' in text and '1862clasificados' in ''.join(text.split()) and '6 excluidos' in text
+    assert 'REFERENCIA PÚBLICA' in text
+    reader=PdfReader(BytesIO(pdf))
+    assert result.analysis_id in str(reader.metadata.subject)
+    from pdf_checks import technical_report
+    assert technical_report(reader)==record['report']
     app.button(key='finish_no').click().run()
     app.segmented_control(key='route').set_value('Historial').run()
     assert not app.exception and local.ensure_pdf(token,eid)==pdf

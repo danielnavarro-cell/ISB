@@ -13,7 +13,7 @@ FILES=(
     'qrs_integration.py','qrs_evaluation.py','ecg_quality.py','quality_inputs.py',
     'quality_ui.py','ecg_replay.py','replay_ui.py','rhythm_adapter.py','rhythm_patterns.py',
     'xgboost_integration.py',
-    'xgboost_worker.py','ecg_system.py','classification_ui.py','app_features.py','bitalino_integration.py',
+    'xgboost_worker.py','ecg_system.py','classification_ui.py','classification_presentation.py','app_features.py','bitalino_integration.py',
 )
 
 

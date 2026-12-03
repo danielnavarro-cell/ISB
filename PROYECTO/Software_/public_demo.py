@@ -146,12 +146,13 @@ def show_demo():
 def show_public_reference():
     """Fixed licensed reference only: no uploads, database, identity or USB."""
     from ecg_system import analyze_public_reference,PUBLIC_REFERENCES,reference_sha,reference_label
-    from classification_ui import show_classification
-    st.subheader('Referencia pública MIT-BIH · XGBoost experimental')
+    from classification_ui import show_classification,detail_window
+    from classification_presentation import reference_title,reference_context
     record_id=st.selectbox('Registro público',list(PUBLIC_REFERENCES),format_func=reference_label,key='public_demo_mit_record')
+    st.subheader(f'Referencia pública MIT-BIH — Registro {record_id}')
     st.caption('DS1: demostración de entrenamiento, no evaluación independiente.' if record_id=='101'
                else 'DS2 ya evaluado: resultados archivados, sin nueva inferencia.')
-    st.warning('ECG de base pública, no del visitante. S y F tienen limitaciones importantes; sin diagnóstico.')
+    st.caption('ECG de base pública, no del visitante. Sin interpretación diagnóstica.')
     st.caption('MIT-BIH 1.0.0 · Moody y Mark · [PhysioNet](https://physionet.org/content/mitdb/1.0.0/) · '
                '[ODC-By 1.0](https://physionet.org/content/mitdb/view-license/1.0.0/).')
     result=st.session_state.get('public_demo_mit_result')
@@ -168,16 +169,18 @@ def show_public_reference():
             st.session_state.public_demo_mit_result=result
         except (ValueError,OSError,RuntimeError) as exc:st.error(str(exc))
     if result is None:return
+    st.caption(reference_context(result.acquisition,result.classification_info))
     with st.container(horizontal=True):
         st.metric('FC estimada · BPM',result.metrics['bpm'])
         st.metric('Picos detectados',result.metrics['n_peaks'])
         st.metric('RR medio · ms',round(result.metrics['mean_rr_ms'],1) if result.metrics['mean_rr_ms'] is not None else '—')
     duration=result.acquisition['duration_s']
-    st.plotly_chart(ecg_figure(result,0,duration),key='public_demo_mit_global',width='stretch',
+    st.caption('Capas seleccionables en la leyenda; N y XQRS ocultos por defecto en vista general.')
+    st.plotly_chart(ecg_figure(result,0,duration,overview=True),key='public_demo_mit_global',width='stretch',
                     alt='Registro público completo con candidatos R y señal morfológica independiente.')
-    window=st.slider('Detalle temporal (s)',0.,float(duration),(0.,10.),step=.1,key='public_demo_mit_window')
+    window=detail_window(result,key='public_detail_'+result.analysis_id)
     if window[1]>window[0]:st.plotly_chart(ecg_figure(result,*window),key='public_demo_mit_detail',width='stretch',alt='Detalle de la referencia pública.')
-    show_classification(result.classification_info,key='public_mit_ml')
+    show_classification(result.classification_info,key='public_mit_ml_'+result.analysis_id,result=result)
     if st.button('Preparar PDF de referencia',key='public_demo_mit_pdf'):
         report=report_dict(result,f'MIT-BIH {record_id} · referencia pública')
         record=dict(evaluation_id='PUBLIC-'+result.analysis_id,created=datetime.now(timezone.utc).isoformat(),

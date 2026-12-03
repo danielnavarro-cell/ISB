@@ -155,7 +155,8 @@ def test_streamlit_navigation_and_visualization_only(tmp_path, monkeypatch):
     at.segmented_control(key="section").set_value("Intervalos RR").run()
     assert not at.exception and len(at.dataframe) == 1
     at.segmented_control(key="section").set_value("Clasificación y ritmo").run()
-    assert not at.exception and "No evaluado" in at.table[0].value.iloc[0,1]
+    assert not at.exception and len(at.table)==0
+    assert any(message.value==result.classification_info['reason'] for message in at.info)
     assert len(at.get("download_button")) == 0
     assert at.session_state["analysis"].source_sha256 == result.source_sha256
     at.segmented_control(key='section').set_value('Señal ECG').run()

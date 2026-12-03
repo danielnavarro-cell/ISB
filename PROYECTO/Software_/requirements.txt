@@ -1,9 +1,6 @@
-# Probado con Python 3.13.5
-numpy==2.3.1
-scipy==1.18.1
-pandas==3.0.5
-matplotlib==3.11.2
-wfdb==4.3.1
-scikit-learn==1.9.1
-Flask==3.1.3
-pytest==9.2.0
+# IMPULSO Streamlit/XGBoost runtime, Python 3.13.
+# Historical RF/Flask recipe: requirements-legacy.txt (not the app runtime).
+-r requirements-app.txt
+-r requirements-xgb-extraction-lock.txt
+-r requirements-qrs.txt
+xgboost-cpu==3.1.3

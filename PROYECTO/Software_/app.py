@@ -13,7 +13,8 @@ from ecg_replay import ReplayConfig
 from replay_ui import ANALYSIS_MODE, REPLAY_MODE, prepare_replay, replay_monitor
 from ecg_system import analyze_public_reference,analyze_uploaded_ecg,PUBLIC_REFERENCES,reference_sha,reference_label
 from bitalino_integration import research_revision
-from classification_ui import show_classification
+from classification_ui import show_classification,detail_window
+from classification_presentation import reference_title,reference_context
 from quality_ui import show_quality, show_analysis_notices
 from ecg_quality import QUALITY_VERSION
 from appearance_ui import appearance_selector
@@ -78,14 +79,14 @@ if route == 'Análisis':
                 replay=st.session_state.pop('ecg_replay',None)
                 if replay is not None:replay.stop()
                 st.session_state.source_token=public_sha
-            st.info(f'MIT-BIH {record_id}. No es el ECG de la persona evaluada. XGBoost experimental, calidad estricta.')
+            st.caption('Referencia pública · MLII · 360 Hz · mV')
             st.caption('DS1: demostración de entrenamiento, no evaluación independiente.' if record_id=='101'
                        else 'DS2 ya evaluado: resultados archivados, sin nueva inferencia.')
             st.caption('Moody y Mark · [MIT-BIH / PhysioNet](https://physionet.org/content/mitdb/1.0.0/) · '
                        '[ODC-By 1.0](https://physionet.org/content/mitdb/view-license/1.0.0/).')
             if st.button('Analizar referencia pública',key='analyze_public_reference',type='primary',width='stretch'):
                 try:
-                    with st.spinner('Analizando MIT-BIH y clasificando latidos…'):
+                    with st.spinner('Analizando MIT-BIH y clasificando latidos…' if record_id=='101' else 'Restaurando resultados públicos archivados…'):
                         candidate,public_content=analyze_public_reference(record_id=record_id)
                         store.save_analysis(st.session_state.auth_token,eid,candidate,public_content)
                         st.session_state.analysis=candidate
@@ -206,9 +207,14 @@ if result is None:
 else:
     meta = result.acquisition
     full = meta.get('analysis_scope')=='full_record'
+    public=result.config.source_kind=='public_reference'
+    if public:
+        st.subheader(reference_title(meta))
+        st.caption(reference_context(meta,result.classification_info))
     st.subheader("Resumen del registro completo" if full else "Resumen histórico del segmento guardado")
-    st.caption(f"{NAMES[result.config.detector]} · {result.fs:g} Hz · {meta['duration_s']:.2f} s · {meta['unit']}")
-    with st.expander('Información del análisis',expanded=False):
+    st.caption(f"{meta.get('device') or 'Dispositivo no documentado'} · canal {meta['channel'] or 'único'} · "
+               f"{result.fs:g} Hz · {meta['duration_s']:.2f} s · {meta['samples']:,} muestras · {meta['unit']}")
+    with st.expander('Información técnica y alcance',expanded=False):
         st.caption(f"Versión de análisis: {getattr(result,'analysis_version','legacy_unversioned')} · ID: {getattr(result,'analysis_id',None) or 'histórico sin identificador'}")
         st.caption(f"{meta['source']} · canal {meta['channel'] or 'único'} · {result.fs:g} Hz · "
                    f"{meta['unit']} · archivo {meta['file_duration_s']:.2f} s · "
@@ -219,34 +225,34 @@ else:
     with st.container(horizontal=True, gap="medium"):
         st.metric("FC estimada · BPM", f"{result.metrics['bpm']:.1f}" if result.metrics['bpm'] is not None else "—",
                   border=True, width="stretch", help="60 000 / media RR en ms, usando picos automáticos no verificados.")
-        st.metric("Picos detectados", result.metrics["n_peaks"], border=True, width="stretch")
+        st.metric("QRS detectados", result.metrics["n_peaks"], border=True, width="stretch")
         st.metric("RR medio · ms", f"{result.metrics['mean_rr_ms']:.1f}" if result.metrics['mean_rr_ms'] is not None else "—",
                   border=True, width="stretch")
         st.metric("SD de RR · ms", f"{result.metrics['sdnn_rr_ms']:.1f}" if result.metrics['sdnn_rr_ms'] is not None else "—",
                   border=True, width="stretch", help="SDNN del pipeline (ddof=0), sin depurar artefactos ni confirmar latidos sinusales.")
     fixture=(getattr(result,'classification_info',None) or {}).get('adaptation',{}).get('source_origin')=='synthetic_fixture'
-    show_analysis_notices(result.warnings,unit=meta['unit'],synthetic=result.config.source_kind=='synthetic' or fixture)
+    show_analysis_notices(result.warnings,unit=meta['unit'],synthetic=result.config.source_kind=='synthetic' or fixture,
+                          classification_available=bool((result.classification_info or {}).get('available')),public_reference=public)
     page = st.segmented_control("Explorar resultados", ["Señal ECG", "Intervalos RR", "Clasificación y ritmo"],
                                 default="Señal ECG", required=True, key="section")
     if page == "Señal ECG":
         show_quality(getattr(result,'quality',None),key='quality_record',show_alert=False)
         origin, end = meta["start_s"], meta["start_s"]+meta["duration_s"]
         st.subheader('Vista global · registro completo' if full else 'Vista del segmento histórico analizado')
-        st.plotly_chart(ecg_figure(result,origin,end),width='stretch',key='ecg_global',
+        st.plotly_chart(ecg_figure(result,origin,end,overview=True),width='stretch',key='ecg_global',
                         config={'scrollZoom':True,'displaylogo':False},
                         alt='Todo el registro ECG analizado y sus picos R detectados.')
         with st.container(border=True):
             st.subheader("Detalle del ECG")
-            window = st.slider("Ventana visible (s) · no recorta el análisis", min_value=float(origin), max_value=float(end),
-                               value=(float(origin), float(min(end, origin+10))), step=.1,
-                               key=f"viewport_{st.session_state.result_revision}")
+            window=detail_window(result,key='detail_'+result.analysis_id,viewport_key=f"viewport_{st.session_state.result_revision}")
             if window[1] > window[0]:
                 st.plotly_chart(ecg_figure(result, *window), width="stretch", key="ecg_chart",
                                 config={"scrollZoom": True, "displaylogo": False},
                                 alt="ECG original, filtrado y picos R automáticos en el tramo visible.")
             else:
                 st.info("Amplía la ventana visible para mostrar una porción de la señal.")
-            with st.expander('Detalles técnicos · Visualización',expanded=False):
+            with st.expander('Información técnica y alcance · Visualización',expanded=False):
+                st.caption('Vista global: capas N y candidatos QRS ocultas por defecto para evitar saturación; disponibles en la leyenda.')
                 st.caption('Arrastre para desplazarse; rueda o lupa para ampliar y doble clic para restablecer. La leyenda permite ocultar curvas. La reducción min/máx solo afecta al dibujo.')
                 st.caption('El filtrado retira la componente continua; original y filtrado pueden mostrar distintas líneas de base. Los marcadores son candidatos R automáticos.')
                 st.caption('El zoom no cambia las métricas ni el PDF. Los registros históricos por segmento conservan su alcance original.')
@@ -270,27 +276,30 @@ else:
                     st.dataframe(positional_agreement(comparison['runs'],result.fs),hide_index=True)
                     st.caption('Emparejamiento uno a uno, tolerancia ±50 ms. Son coincidencias y discrepancias entre algoritmos, no TP/FP/FN, sensibilidad ni VPP. El desfase se informa solo entre pares asociados. Marcas superpuestas indican coincidencia.')
     elif page == "Intervalos RR":
-        st.subheader("Intervalos entre detecciones consecutivas")
+        st.subheader("Caracterización temporal y estadística")
+        st.caption(f"{result.metrics['n_rr']} intervalos entre detecciones consecutivas · RR sin depurar; no HRV clínica.")
         if result.metrics["n_rr"]:
+            with st.container(horizontal=True):
+                st.metric('Intervalos RR',result.metrics['n_rr'],border=True,width='stretch')
+                st.metric('Fuera del umbral RR',int((result.rr_table.regla_rr=='Fuera del umbral RR').sum()),
+                          border=True,width='stretch',help='Regla temporal preliminar; no identifica arritmias.')
             st.plotly_chart(rr_figure(result), width="stretch", key="rr_chart",
                             config={"displaylogo": False}, alt="Intervalos RR y límites de desviación respecto de su media global.")
-            st.dataframe(result.rr_table, hide_index=True, width="stretch")
+            with st.expander('Tabla de intervalos RR',expanded=False):
+                st.dataframe(result.rr_table, hide_index=True, width="stretch")
         else:
             st.info("Se necesitan al menos dos picos para calcular un intervalo RR.")
-        st.caption('RR sin depurar; la dispersión no equivale a HRV clínica.')
+        with st.expander('Regla RR · resultado preliminar',expanded=False):
+            if result.metrics['n_rr']:
+                outside=int((result.rr_table.regla_rr=='Fuera del umbral RR').sum())
+                st.write(f"{outside} intervalos fuera del umbral · {result.summary['anomalo_pct']:.1f}%.")
+            st.caption('Regla por intervalos; no identifica arritmias ni clases AAMI.')
         with st.expander('Metodología',expanded=False):
             st.caption('RRᵢ = 1000 (Rᵢ₊₁ − Rᵢ) / fs. FC = 60 000 / media RR en ms. SD poblacional, ddof=0; sin depuración de artefactos ni confirmación de intervalos NN.')
     elif page == "Clasificación y ritmo":
-        st.subheader("Regla RR · resultado preliminar")
-        if result.metrics["n_rr"]:
-            outside = int((result.rr_table.regla_rr == "Fuera del umbral RR").sum())
-            with st.container(horizontal=True):
-                st.metric("Dentro del umbral RR", f"{result.summary['normal_pct']:.1f}%", border=True)
-                st.metric("Fuera del umbral RR", f"{result.summary['anomalo_pct']:.1f}%", border=True)
-                st.metric("Intervalos fuera del umbral", outside, border=True)
-        st.caption('Regla por intervalos; no identifica arritmias ni clases AAMI.')
-        st.subheader("Clasificación AAMI")
-        show_classification(getattr(result,'classification_info',None),key='analysis_ml')
+        st.subheader("Clasificación XGBoost · N/S/V/F")
+        show_classification(getattr(result,'classification_info',None),key='analysis_ml_'+result.analysis_id,
+                            result=result,show_notice=False)
         with st.expander('Metodología',expanded=False):
             st.write(f"Regla RR: |RR − media global| / media global > {result.config.rr_deviation:.0%}. Intervalos evaluables: {result.metrics['n_rr']}.")
             st.caption('N/S/V/F son categorías predichas experimentales, no diagnósticos. Las secuencias candidatas usan etiquetas y calidad por latido; nunca la irregularidad RR por sí sola.')

@@ -4,7 +4,7 @@ from report_qr import app_link, qr_png, is_lan_link
 from public_demo import clear_demo_state, show_demo
 
 
-def show_app_qr(config=None):
+def show_app_qr(config=None,*,key='app_entry_qr'):
     if config is None:
         try:
             config=dict(st.secrets.get('impulso',{}))
@@ -15,7 +15,10 @@ def show_app_qr(config=None):
     except ValueError as exc:
         st.info(str(exc))
         return
-    st.image(qr_png(url),width=240,caption='Escanea para abrir IMPULSO en tu celular')
+    png=qr_png(url)
+    st.image(png,width=240,caption='Escanea para abrir IMPULSO en tu celular',alt='Código QR de la URL pública de IMPULSO; no incluye datos personales.')
+    st.download_button('Descargar QR',png,file_name='IMPULSO_acceso_QR.png',mime='image/png',
+                       key=key+'_download',on_click='ignore')
     st.text(url)
     st.link_button('Abrir IMPULSO',url)
     if is_lan_link(url):

@@ -1,0 +1,11 @@
+# IMPULSO private server configuration only; other laboratories are untouched.
+/.streamlit/secrets.toml
+/PROYECTO/.streamlit/secrets.toml
+/PROYECTO/.env
+/PROYECTO/.env.*
+/PROYECTO/.impulso_private/
+/PROYECTO/.impulso_runtime/
+/PROYECTO/config_local/
+/PROYECTO/Data/
+/PROYECTO/resultados_bitalino/
+/PROYECTO/.venv/

@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from cryptography.fernet import Fernet
 from evaluation_store import EvaluationStore
-from mail_service import MockTransport, SMTPTransport
+from mail_service import MockTransport, SMTPTransport, DisabledTransport,email_enabled
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -40,6 +40,14 @@ def runtime(secrets_config=None):
         key = key_file.read_bytes().decode()
     demo_only=public_demo_only(config)
     store = EvaluationStore(directory/"history.sqlite3",key.encode(),synthetic_only=demo_only)
+    transport=mail_transport(config,mode=mode,demo_only=demo_only)
+    return mode,store,transport
+
+
+def mail_transport(config=None,*,mode="demo",demo_only=False):
+    """Same transport factory for Streamlit and launcher; no connection/DB."""
+    if not email_enabled():return DisabledTransport()
+    config=config or {}
     mail = config.get("mail",{})
     mail_mode = os.getenv("IMPULSO_MAIL_MODE",mail.get("mode","mock"))
     if mail_mode=="mock":
@@ -49,21 +57,27 @@ def runtime(secrets_config=None):
                  for name in ("host","username","password","sender")}
         options['tls_mode']=os.getenv('IMPULSO_SMTP_TLS_MODE',mail.get('tls_mode','starttls'))
         options['port']=os.getenv('IMPULSO_SMTP_PORT',mail.get('port',465 if options['tls_mode']=='ssl' else 587))
-        if demo_only:
-            allowed=mail.get('allowed_recipients',[])
-            options['allowed_recipients']=allowed
         try:
-            if mail_mode!='smtp' or mode=='demo':
+            allowed=os.getenv('IMPULSO_SMTP_ALLOWED_RECIPIENTS',mail.get('allowed_recipients'))
+            if isinstance(allowed,str):
+                allowed=[address.strip() for address in allowed.split(',') if address.strip()]
+            if allowed is not None and not isinstance(allowed,list):
+                raise ValueError('La lista SMTP de destinatarios debe ser una lista o direcciones separadas por comas.')
+            if mail_mode!='smtp' or (demo_only and mode!='oidc'):
                 raise ValueError('SMTP no habilitado para esta configuración.')
-            if demo_only and (not allowed or not isinstance(allowed,list)):
-                raise ValueError('Falta lista privada de destinatarios de prueba.')
+            # Local password authentication stays intact. Explicit SMTP setup
+            # may test delivery locally, restricted to authorized inboxes.
+            if (mode=='demo' or demo_only) and not allowed:
+                raise ValueError('Configura allowed_recipients o IMPULSO_SMTP_ALLOWED_RECIPIENTS para autorizar destinatarios de prueba.')
+            options['allowed_recipients']=allowed
+            options['fictitious_only']=mode=='demo' or demo_only or mail.get('test_only',False) is True
             transport = SMTPTransport(**options)
-        except ValueError:
+        except ValueError as exc:
             # Email configuration must not disable authenticated history/PDF.
             # Do not expose configuration values or try a network connection.
             transport = MockTransport()
-            transport.configuration_error='Envío por correo no configurado. Descargue el informe PDF.'
-    return mode,store,transport
+            transport.configuration_error='Envío por correo no configurado. '+str(exc)+' Descargue el informe PDF.'
+    return transport
 
 
 def synthetic_ecg():

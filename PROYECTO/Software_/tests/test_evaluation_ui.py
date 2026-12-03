@@ -69,8 +69,8 @@ def test_end_to_end_simulated_mail(ui):
     at,store=ui
     eid=register_and_analyze(at)
     at.button(key='finish_evaluation').click().run()
-    assert at.button(key='finish_yes').disabled
-    assert any('no configurado' in m.value for m in at.info)
+    assert not at.button(key='finish_yes').disabled
+    assert any('SIMULADO' in m.value for m in at.info)
     assert store.get(at.session_state['auth_token'],eid)['mail_status']=='no_solicitado'
     assert at.get('bidi_component')
     at.button(key='finish_no').click().run()

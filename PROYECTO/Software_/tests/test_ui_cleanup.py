@@ -14,6 +14,7 @@ show_analysis_notices(['Fallo de adquisición: revisar conexión.',
 """).run()
     assert not app.exception
     values=[x.value for x in app.warning]
+    assert len(values)==1
     assert len([v for v in values if 'Fallo de adquisición' in v])==1
     assert any('sin calibración' in v for v in values)
 
@@ -24,7 +25,7 @@ from quality_ui import show_analysis_notices
 show_analysis_notices([],unit='mV',synthetic=True)
 """).run()
     assert not app.exception
-    assert any('sintéticos' in w.value for w in app.warning)
+    assert any('sintéticos' in w.value for w in app.info)
 
 
 def test_cleanup_keeps_analysis_traceability_and_frozen_pdf(local):
@@ -40,13 +41,13 @@ def test_cleanup_keeps_analysis_traceability_and_frozen_pdf(local):
     original=(result.raw.copy(),result.filtered.copy(),result.peaks.copy(),result.metrics.copy())
     token,eid=app.session_state['auth_token'],app.session_state['evaluation_id']
     pdf=local.ensure_pdf(token,eid)
-    information=next(e for e in app.expander if e.label=='Información del análisis')
+    information=next(e for e in app.expander if e.label=='Información técnica y alcance')
     assert information.proto.expanded is False
     assert any(result.analysis_id in x.value for x in information.caption)
     assert not any('Arrastra para desplazarte' in x.value for x in app.caption)
     app.segmented_control(key='section').set_value('Intervalos RR').run()
     assert not app.exception and app.get('dataframe')
-    assert any('sin calibración' in w.value for w in app.warning)
+    assert any('sin calibración' in w.value for w in [*app.warning,*app.info])
     app.segmented_control(key='section').set_value('Clasificación y ritmo').run()
     assert not app.exception and any('no disponible' in w.value.lower() for w in app.info)
     assert any('Metodología'==e.label for e in app.expander)
@@ -55,7 +56,7 @@ def test_cleanup_keeps_analysis_traceability_and_frozen_pdf(local):
     assert result.metrics==original[3] and local.ensure_pdf(token,eid)==pdf
     app.segmented_control(key='route').set_value('Historial').run()
     assert not app.exception
-    assert any(e.label=='Información del análisis' for e in app.expander)
+    assert any(e.label=='Información técnica y alcance' for e in app.expander)
     assert local.ensure_pdf(token,eid)==pdf
 
 
@@ -70,3 +71,12 @@ show_quality(report,key='test_quality')
     assert not app.exception and app.warning
     assert any('Calidad técnica' in w.value for w in app.warning)
     assert app.expander[0].proto.expanded is False
+
+
+def test_routine_experimental_context_does_not_create_yellow_alert():
+    app=AppTest.from_string("""
+from quality_ui import show_analysis_notices
+show_analysis_notices([],unit='mV',classification_available=True)
+""").run()
+    assert not app.exception and not app.warning
+    assert any('sin validación clínica' in c.value for c in app.caption)

@@ -8,7 +8,7 @@ import pytest
 from unittest.mock import patch
 from cryptography.fernet import Fernet
 from pypdf import PdfReader
-from p4_pipeline import AnalysisConfig, analyze_file, report_dict
+from p4_pipeline import AnalysisConfig, analyze_file, report_dict, ANALYSIS_VERSION, display_signal
 from workflow_runtime import synthetic_ecg
 from qrs_integration import compare_result
 from p4_charts import ecg_figure, rr_figure, plot_snapshot
@@ -25,7 +25,7 @@ def test_new_default_is_xqrs_and_has_analysis_identity():
     r=analyze_file(synthetic_ecg(),AnalysisConfig())
     report=report_dict(r)
     assert report['detector']=='XQRS'
-    assert report['analysis_version']=='impulso_retrospective_v2'
+    assert report['analysis_version']==ANALYSIS_VERSION
     assert report['analysis_id']
     assert report['r_peaks_samples']==r.peaks.tolist()
     from p4_pipeline import report_text
@@ -52,7 +52,7 @@ def test_same_peaks_metrics_markers_and_comparison_does_not_mutate():
         q=peaks[(peaks/r.fs>=a)&(peaks/r.fs<=b)]
         trace=ecg_figure(r,a,b).data[2]
         np.testing.assert_array_equal(trace.x,q/r.fs)
-        np.testing.assert_array_equal(trace.y,r.filtered[q])
+        np.testing.assert_array_equal(trace.y,display_signal(r)[q])
         snap=plot_snapshot(r,a,b)
         np.testing.assert_array_equal(snap['r_time'],q/r.fs)
     np.testing.assert_array_equal(rr_figure(r).data[0].y,rr)
@@ -78,8 +78,10 @@ def test_old_report_and_pdf_are_not_recomputed_or_upgraded(tmp_path):
     assert record['report']==report_dict(new)
     assert record['overview']['r_time']==(new.peaks/new.fs).tolist()
     pdf=store.ensure_pdf(token,newid)
-    text='\n'.join(p.extract_text() for p in PdfReader(BytesIO(pdf)).pages)
-    for value in ['XQRS','impulso_retrospective_v2',record['report']['analysis_id'],f"{new.metrics['bpm']:.2f}"]:
+    reader=PdfReader(BytesIO(pdf));text='\n'.join(p.extract_text() for p in reader.pages)
+    technical=reader.trailer['/Root']['/Metadata'].get_data().decode('utf-8')
+    for value in [ANALYSIS_VERSION,record['report']['analysis_id']]:assert value in technical
+    for value in ['XQRS',f"{new.metrics['bpm']:.1f}".replace('.',',')]:
         assert value in text
     for key in ('report','plot','overview'):
         assert store.get(token,oldid)[key]==old_record[key]

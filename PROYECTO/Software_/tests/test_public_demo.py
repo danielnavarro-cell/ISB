@@ -60,7 +60,12 @@ def test_full_demo_pdf_and_exploration_never_open_private_storage(anonymous):
     pages=PdfReader(BytesIO(before)).pages
     text=''.join(p.extract_text() for p in pages)
     assert 'DEMOSTRACIÓN' in text and 'Persona Ficticia' in text and 'no pertenece a una persona real' in text.lower()
-    assert demo.result.analysis_id in text and 'NoesclasificaciónN/S/V/F' in ''.join(text.split())
+    reader=PdfReader(BytesIO(before))
+    assert demo.result.analysis_id in str(reader.metadata.subject)
+    assert 'XGBoost no ejecutado' in text
+    from pdf_checks import technical_report
+    assert technical_report(reader)['classification']['available'] is False
+    assert not technical_report(reader)['classification'].get('beats')
     assert any(e.key=='public_demo_download' for e in app.get('bidi_component'))
     for section in ('Intervalos RR','Método y límites','Señal ECG'):
         app.segmented_control(key='public_demo_section').set_value(section).run()

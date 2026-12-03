@@ -67,7 +67,8 @@ def test_persistence_encryption_and_pdf(setup):
     assert pdf.startswith(b'%PDF-')
     reader = PdfReader(BytesIO(pdf))
     text = '\n'.join(page.extract_text() for page in reader.pages)
-    for expected in ['Persona Ficticia',eid,'XQRS','30 años','Prototipo experimental','AAMI: no disponible']:
+    assert eid in str(reader.metadata.subject)
+    for expected in ['Persona Ficticia','XQRS','30 años','Prototipo experimental','XGBoost no ejecutado:']:
         assert expected in text
     assert any(b' m' in page.get_contents().get_data() for page in reader.pages)  # vector ECG paths
     again = EvaluationStore(store.path,store.key)
@@ -206,7 +207,7 @@ def test_demo_runtime_blocks_real_mail(tmp_path,monkeypatch):
     monkeypatch.setenv('IMPULSO_MAIL_MODE','smtp')
     with patch('mail_service.smtplib.SMTP') as connect:
         _,store,transport=runtime()
-        assert transport.simulated and transport.configuration_error
+        assert transport.disabled and transport.simulated and not transport.configuration_error
         assert store.path.exists()
         connect.assert_not_called()
 
